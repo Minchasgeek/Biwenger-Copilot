@@ -3,7 +3,12 @@ import os
 from datetime import datetime
 
 import streamlit as st
-from dotenv import load_dotenv
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ModuleNotFoundError:
+    pass
 
 from lector_capturas import extraer_datos_desde_capturas
 from motor_mundial import cargar_contexto_mundial, cargar_reglas
@@ -15,7 +20,7 @@ from actualidad import buscar_actualidad_mundial
 # CONFIGURACIÓN INICIAL
 # =========================
 
-load_dotenv()
+
 
 st.set_page_config(
     page_title="Biwenger Mundial Copilot",
