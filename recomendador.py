@@ -299,15 +299,15 @@ def enriquecer_datos(
     ]
 
     return {
-        "plantilla": plantilla_enriquecida,
-        "once_establecido": once_enriquecido,
-        "mercado": mercado_enriquecido,
-        "jugadores_duplicados": jugadores_duplicados,
-        "nombres_propios_detectados": nombres_propios_detectados,
-        "presupuesto_detectado": datos.get("presupuesto_detectado"),
-        "dudas_lectura": datos.get("dudas_lectura", [])
-    }
-
+    "plantilla": plantilla_enriquecida,
+    "once_establecido": once_enriquecido,
+    "mercado": mercado_enriquecido,
+    "jugadores_duplicados": jugadores_duplicados,
+    "nombres_propios_detectados": nombres_propios_detectados,
+    "presupuesto_detectado": datos.get("presupuesto_detectado"),
+    "dudas_lectura": datos.get("dudas_lectura", []),
+    "metadata_capturas": datos.get("metadata_capturas", {})
+}
 
 def informe_simple(
     datos_enriquecidos: Dict[str, Any],
@@ -468,7 +468,17 @@ Actualidad encontrada:
 Datos extraídos y enriquecidos:
 {json.dumps(datos_enriquecidos, ensure_ascii=False, indent=2)}
 
-Instrucciones:
+IMPORTANTE SOBRE LAS CATEGORÍAS:
+- Los jugadores en "plantilla" son jugadores que el usuario YA TIENE.
+- Los jugadores en "once_establecido" son jugadores que el usuario YA TIENE y que además están alineados.
+- Los jugadores en "mercado" son los únicos candidatos a fichaje.
+- Está prohibido recomendar fichar jugadores que aparezcan en "plantilla" o "once_establecido".
+- Si un jugador de "plantilla" es bueno, recomiéndalo como mantener.
+- Si un jugador de "once_establecido" es bueno, recomiéndalo como mantener en el once.
+- Si un jugador de "once_establecido" es mala opción, recomiéndalo como cambiar del once, no como vender automáticamente.
+- Si "once_establecido" contiene jugadores, el usuario SÍ tiene once configurado.
+- Si "plantilla" contiene jugadores, el usuario SÍ tiene plantilla cargada.
+
 Instrucciones:
 1. No inventes jugadores que no estén en plantilla o mercado.
 2. La sección "Fichajes del mercado" SOLO puede incluir jugadores de la lista "JUGADORES DEL MERCADO PERMITIDOS".
