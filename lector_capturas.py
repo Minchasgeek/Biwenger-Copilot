@@ -97,7 +97,18 @@ Las capturas vienen separadas por tipo:
 
 El presupuesto NO se extrae de capturas. Lo introduce el usuario manualmente en la app.
 
-MUY IMPORTANTE:
+MUY IMPORTANTE SOBRE SELECCIONES:
+- NO inventes la selección de un jugador.
+- NO uses el nombre del rival como selección del jugador.
+- NO uses el nombre del club/equipo rival como selección del jugador.
+- Si en la captura aparece un rival, un escudo rival, un próximo partido o texto tipo "vs X", guárdalo en "rival_detectado", NO en "seleccion".
+- Si aparece el club del jugador, guárdalo en "equipo_detectado", NO en "seleccion".
+- Solo rellena "seleccion" si la captura muestra claramente la selección, bandera, nacionalidad o contexto inequívoco del Mundial.
+- Si no estás seguro de la selección, deja "seleccion": "" y pon "seleccion_confianza": "baja".
+- Si estás razonablemente seguro, pon "seleccion_confianza": "media".
+- Si se ve claramente, pon "seleccion_confianza": "alta".
+
+MUY IMPORTANTE SOBRE MERCADO Y PLANTILLA:
 - Respeta la etiqueta de cada bloque.
 - No mezcles jugadores de plantilla con jugadores de mercado.
 - No metas jugadores de mercado dentro de plantilla.
@@ -112,6 +123,9 @@ Devuelve SOLO JSON válido con esta estructura exacta:
       "nombre": "",
       "posicion": "",
       "seleccion": "",
+      "seleccion_confianza": "",
+      "equipo_detectado": "",
+      "rival_detectado": "",
       "valor_millones": null,
       "puntos": null,
       "estado": "",
@@ -123,6 +137,9 @@ Devuelve SOLO JSON válido con esta estructura exacta:
       "nombre": "",
       "posicion": "",
       "seleccion": "",
+      "seleccion_confianza": "",
+      "equipo_detectado": "",
+      "rival_detectado": "",
       "valor_millones": null,
       "puntos": null,
       "observaciones": ""
@@ -133,6 +150,9 @@ Devuelve SOLO JSON válido con esta estructura exacta:
       "nombre": "",
       "posicion": "",
       "seleccion": "",
+      "seleccion_confianza": "",
+      "equipo_detectado": "",
+      "rival_detectado": "",
       "valor_millones": null,
       "precio_minimo_millones": null,
       "puntos": null,
@@ -152,6 +172,7 @@ Reglas de lectura:
 - Si una captura está en el bloque plantilla_actual, sus jugadores van a "plantilla".
 - Si una captura está en el bloque once_establecido, sus jugadores van a "once_establecido".
 - Si una captura está en el bloque mercado, sus jugadores van a "mercado".
+- Si dudas entre selección y rival, NO lo pongas como selección. Ponlo como rival_detectado u observación.
 """
 
     contenido = [
@@ -210,7 +231,7 @@ Reglas de lectura:
                 "content": (
                     "Eres un extractor de datos para Biwenger. "
                     "Lees capturas etiquetadas y devuelves datos estructurados. "
-                    "No inventes jugadores y respeta la categoría de cada captura."
+                    "No inventes jugadores, no inventes selecciones y no confundas rivales con selecciones."
                 )
             },
             {

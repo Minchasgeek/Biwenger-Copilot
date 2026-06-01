@@ -87,6 +87,11 @@ Perfil de estrategia del usuario: {perfil}
 Jugadores detectados:
 {json.dumps(jugadores, ensure_ascii=False, indent=2)}
 
+Antes de analizar lesiones o rotaciones, intenta identificar la selección real de cada jugador.
+Si la captura trae seleccion vacía, seleccion_confianza baja, rival_detectado o equipo_detectado,
+usa búsqueda web para resolver la selección correcta del jugador.
+No uses el rival_detectado como selección.
+
 Busca y resume información relevante sobre:
 1. Lesiones o dudas físicas.
 2. Sanciones.

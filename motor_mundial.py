@@ -29,6 +29,7 @@ def normalizar_nombre_seleccion(nombre: str) -> str:
 
     equivalencias = {
         "espana": "España",
+        "españa": "España",
         "spain": "España",
         "argentina": "Argentina",
         "brasil": "Brasil",
@@ -39,7 +40,26 @@ def normalizar_nombre_seleccion(nombre: str) -> str:
         "inglaterra": "Inglaterra",
         "portugal": "Portugal",
         "germany": "Alemania",
-        "alemania": "Alemania"
+        "alemania": "Alemania",
+        "italy": "Italia",
+        "italia": "Italia",
+        "netherlands": "Países Bajos",
+        "paises bajos": "Países Bajos",
+        "países bajos": "Países Bajos",
+        "holanda": "Países Bajos",
+        "uruguay": "Uruguay",
+        "belgium": "Bélgica",
+        "belgica": "Bélgica",
+        "bélgica": "Bélgica",
+        "croatia": "Croacia",
+        "croacia": "Croacia",
+        "morocco": "Marruecos",
+        "marruecos": "Marruecos",
+        "usa": "Estados Unidos",
+        "estados unidos": "Estados Unidos",
+        "united states": "Estados Unidos",
+        "mexico": "México",
+        "méxico": "México"
     }
 
     clave = (
@@ -59,17 +79,34 @@ def obtener_contexto_seleccion(
     seleccion: str,
     contexto: Dict[str, Any]
 ) -> Dict[str, Any]:
+
+    if not seleccion:
+        return {
+            "estado": "seleccion_desconocida",
+            "fuerza": 3,
+            "riesgo_eliminacion": 2,
+            "riesgo_rotacion": 2,
+            "proximo_rival": "pendiente",
+            "comentario": (
+                "Selección no identificada en la captura. "
+                "No debe descartarse al jugador solo por este motivo; requiere verificación por actualidad."
+            )
+        }
+
     seleccion_normalizada = normalizar_nombre_seleccion(seleccion)
     selecciones = contexto.get("selecciones", {})
 
-    return selecciones.get(
-        seleccion_normalizada,
-        {
-            "estado": "desconocido",
+    if seleccion_normalizada not in selecciones:
+        return {
+            "estado": "seleccion_no_confirmada",
             "fuerza": 3,
-            "riesgo_eliminacion": 3,
-            "riesgo_rotacion": 3,
+            "riesgo_eliminacion": 2,
+            "riesgo_rotacion": 2,
             "proximo_rival": "pendiente",
-            "comentario": "No hay contexto específico cargado para esta selección."
+            "comentario": (
+                f"La selección '{seleccion}' no está confirmada en el contexto interno. "
+                "No debe descartarse automáticamente; puede ser un país no cargado o una lectura incorrecta."
+            )
         }
-    )
+
+    return selecciones[seleccion_normalizada]

@@ -42,6 +42,8 @@ def calcular_score_jugador(
 ) -> Dict[str, Any]:
 
     seleccion = jugador.get("seleccion", "")
+    seleccion_confianza = str(jugador.get("seleccion_confianza", "")).lower()
+
     info_seleccion = obtener_contexto_seleccion(seleccion, contexto)
 
     pesos = reglas.get("pesos", {})
@@ -54,20 +56,43 @@ def calcular_score_jugador(
     fuerza = convertir_a_numero(info_seleccion.get("fuerza"), 3)
     riesgo_eliminacion = convertir_a_numero(
         info_seleccion.get("riesgo_eliminacion"),
-        3
+        2
     )
     riesgo_rotacion = convertir_a_numero(
         info_seleccion.get("riesgo_rotacion"),
-        3
+        2
     )
 
-    if "eliminada" in estado_seleccion:
+    # Caso importante: selección desconocida o no confirmada.
+    # No penalizamos fuerte porque puede ser fallo de lectura de la captura.
+    if estado_seleccion in ["seleccion_desconocida", "seleccion_no_confirmada"]:
+        score -= 3
+        motivos.append(
+            "Selección no identificada o no confirmada. No se penaliza fuerte; revisar con actualidad."
+        )
+
+        if jugador.get("rival_detectado"):
+            motivos.append(
+                f"Se ha detectado posible rival/equipo en captura: {jugador.get('rival_detectado')}. No se usa como selección."
+            )
+
+        if jugador.get("equipo_detectado"):
+            motivos.append(
+                f"Se ha detectado posible equipo/club: {jugador.get('equipo_detectado')}. No se usa como selección."
+            )
+
+    elif "eliminada" in estado_seleccion:
         score += pesos.get("eliminada", -100)
         motivos.append("Selección eliminada o sin continuidad.")
+
     else:
         score += fuerza * pesos.get("fuerza_seleccion", 10)
         score += riesgo_eliminacion * pesos.get("riesgo_eliminacion", -12)
         score += riesgo_rotacion * pesos.get("riesgo_rotacion", -8)
+
+    if seleccion_confianza == "baja":
+        score -= 2
+        motivos.append("La selección tiene confianza baja en la lectura de la captura.")
 
     if "clasificada" in estado_seleccion and riesgo_rotacion >= 4:
         score += pesos.get("clasificada_con_riesgo_rotacion", -15)
@@ -313,13 +338,16 @@ Instrucciones:
 1. No inventes jugadores que no estén en plantilla o mercado.
 2. No recomiendes fichar jugadores que ya aparecen en plantilla o en once_establecido.
 3. Si un jugador aparece en jugadores_duplicados, trátalo como error de lectura o jugador ya propio.
-4. Si falta información, dilo claramente.
-5. Justifica cada recomendación.
-6. Da pujas máximas razonables.
-7. Prioriza jugadores titulares, selecciones fuertes y buena relación precio/proyección.
-8. Penaliza lesionados, suplentes, jugadores caros sin techo y selecciones con riesgo alto.
-9. Si no puedes recomendar once completo, explica por qué.
-10. Separa claramente:
+4. No descartes automáticamente a un jugador solo porque su selección no haya sido identificada en la captura.
+5. Si la selección es desconocida o no confirmada, usa la actualidad encontrada para intentar deducirla.
+6. No confundas rival_detectado ni equipo_detectado con selección.
+7. Si falta información, dilo claramente.
+8. Justifica cada recomendación.
+9. Da pujas máximas razonables.
+10. Prioriza jugadores titulares, selecciones fuertes y buena relación precio/proyección.
+11. Penaliza lesionados, suplentes, jugadores caros sin techo y selecciones con riesgo alto.
+12. Si no puedes recomendar once completo, explica por qué.
+13. Separa claramente:
    - Estado general de plantilla
    - Ventas recomendadas
    - Mantener
@@ -327,7 +355,7 @@ Instrucciones:
    - No fichar
    - Once recomendado
    - Riesgos de lectura
-11. Responde en español con secciones claras.
+14. Responde en español con secciones claras.
 """
 
     respuesta = cliente.chat.completions.create(
