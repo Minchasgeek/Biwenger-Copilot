@@ -1,0 +1,16 @@
+{
+  "pesos": {
+    "fuerza_seleccion": 10,
+    "riesgo_eliminacion": -12,
+    "riesgo_rotacion": -8,
+    "eliminada": -100,
+    "clasificada_con_riesgo_rotacion": -15,
+    "precio_caro": -6,
+    "jugador_barato": 5
+  },
+  "umbrales": {
+    "precio_caro_millones": 15,
+    "precio_barato_millones": 5,
+    "max_presupuesto_en_un_jugador_pct": 0.35
+  }
+}

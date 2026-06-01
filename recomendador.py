@@ -1,0 +1,357 @@
+import json
+import os
+from typing import Any, Dict
+
+from openai import OpenAI
+
+from motor_mundial import obtener_contexto_seleccion
+
+
+def convertir_a_numero(valor: Any, defecto: float = 0.0) -> float:
+    try:
+        if valor is None or valor == "":
+            return defecto
+
+        return float(valor)
+
+    except (TypeError, ValueError):
+        return defecto
+
+
+def normalizar_nombre_jugador(nombre: str) -> str:
+    if not nombre:
+        return ""
+
+    return (
+        nombre.strip()
+        .lower()
+        .replace("á", "a")
+        .replace("é", "e")
+        .replace("í", "i")
+        .replace("ó", "o")
+        .replace("ú", "u")
+        .replace("ü", "u")
+        .replace("ñ", "n")
+    )
+
+
+def calcular_score_jugador(
+    jugador: Dict[str, Any],
+    contexto: Dict[str, Any],
+    reglas: Dict[str, Any]
+) -> Dict[str, Any]:
+
+    seleccion = jugador.get("seleccion", "")
+    info_seleccion = obtener_contexto_seleccion(seleccion, contexto)
+
+    pesos = reglas.get("pesos", {})
+    umbrales = reglas.get("umbrales", {})
+
+    score = 50
+    motivos = []
+
+    estado_seleccion = str(info_seleccion.get("estado", "")).lower()
+    fuerza = convertir_a_numero(info_seleccion.get("fuerza"), 3)
+    riesgo_eliminacion = convertir_a_numero(
+        info_seleccion.get("riesgo_eliminacion"),
+        3
+    )
+    riesgo_rotacion = convertir_a_numero(
+        info_seleccion.get("riesgo_rotacion"),
+        3
+    )
+
+    if "eliminada" in estado_seleccion:
+        score += pesos.get("eliminada", -100)
+        motivos.append("Selección eliminada o sin continuidad.")
+    else:
+        score += fuerza * pesos.get("fuerza_seleccion", 10)
+        score += riesgo_eliminacion * pesos.get("riesgo_eliminacion", -12)
+        score += riesgo_rotacion * pesos.get("riesgo_rotacion", -8)
+
+    if "clasificada" in estado_seleccion and riesgo_rotacion >= 4:
+        score += pesos.get("clasificada_con_riesgo_rotacion", -15)
+        motivos.append("Selección clasificada con posible riesgo de rotación.")
+
+    precio = convertir_a_numero(
+        jugador.get("valor_millones")
+        or jugador.get("precio_minimo_millones"),
+        0
+    )
+
+    precio_caro = convertir_a_numero(
+        umbrales.get("precio_caro_millones"),
+        15
+    )
+
+    precio_barato = convertir_a_numero(
+        umbrales.get("precio_barato_millones"),
+        5
+    )
+
+    if precio >= precio_caro:
+        score += pesos.get("precio_caro", -6)
+        motivos.append("Precio alto; revisar si compensa.")
+
+    if 0 < precio <= precio_barato:
+        score += pesos.get("jugador_barato", 5)
+        motivos.append("Precio bajo; puede ser oportunidad o fondo de plantilla.")
+
+    comentario = info_seleccion.get("comentario")
+    if comentario:
+        motivos.append(comentario)
+
+    jugador_enriquecido = dict(jugador)
+    jugador_enriquecido["score_copiloto"] = round(score, 2)
+    jugador_enriquecido["contexto_seleccion"] = info_seleccion
+    jugador_enriquecido["motivos_score"] = motivos
+
+    return jugador_enriquecido
+
+
+def enriquecer_datos(
+    datos: Dict[str, Any],
+    contexto: Dict[str, Any],
+    reglas: Dict[str, Any]
+) -> Dict[str, Any]:
+
+    plantilla = datos.get("plantilla", [])
+    once_establecido = datos.get("once_establecido", [])
+    mercado = datos.get("mercado", [])
+
+    nombres_en_plantilla = {
+        normalizar_nombre_jugador(jugador.get("nombre", ""))
+        for jugador in plantilla
+        if jugador.get("nombre")
+    }
+
+    nombres_en_once = {
+        normalizar_nombre_jugador(jugador.get("nombre", ""))
+        for jugador in once_establecido
+        if jugador.get("nombre")
+    }
+
+    nombres_propios = nombres_en_plantilla.union(nombres_en_once)
+
+    mercado_filtrado = []
+    jugadores_duplicados = []
+
+    for jugador in mercado:
+        nombre_normalizado = normalizar_nombre_jugador(jugador.get("nombre", ""))
+
+        if nombre_normalizado and nombre_normalizado in nombres_propios:
+            jugador_duplicado = dict(jugador)
+            jugador_duplicado["motivo_duplicado"] = (
+                "Aparece en mercado, pero también aparece en plantilla u once. "
+                "No debe recomendarse como fichaje."
+            )
+            jugadores_duplicados.append(jugador_duplicado)
+        else:
+            mercado_filtrado.append(jugador)
+
+    plantilla_enriquecida = [
+        calcular_score_jugador(jugador, contexto, reglas)
+        for jugador in plantilla
+    ]
+
+    once_enriquecido = [
+        calcular_score_jugador(jugador, contexto, reglas)
+        for jugador in once_establecido
+    ]
+
+    mercado_enriquecido = [
+        calcular_score_jugador(jugador, contexto, reglas)
+        for jugador in mercado_filtrado
+    ]
+
+    return {
+        "plantilla": plantilla_enriquecida,
+        "once_establecido": once_enriquecido,
+        "mercado": mercado_enriquecido,
+        "jugadores_duplicados": jugadores_duplicados,
+        "presupuesto_detectado": datos.get("presupuesto_detectado"),
+        "dudas_lectura": datos.get("dudas_lectura", [])
+    }
+
+
+def informe_simple(
+    datos_enriquecidos: Dict[str, Any],
+    presupuesto: float,
+    jornada: str,
+    perfil: str,
+    notas_actualidad: str
+) -> str:
+
+    plantilla = sorted(
+        datos_enriquecidos.get("plantilla", []),
+        key=lambda jugador: jugador.get("score_copiloto", 0)
+    )
+
+    mercado = sorted(
+        datos_enriquecidos.get("mercado", []),
+        key=lambda jugador: jugador.get("score_copiloto", 0),
+        reverse=True
+    )
+
+    ventas = plantilla[:5]
+    fichajes = mercado[:8]
+
+    lineas = []
+
+    lineas.append("# Informe Biwenger Mundial Copilot")
+    lineas.append("")
+    lineas.append(f"**Jornada:** {jornada}")
+    lineas.append(f"**Perfil:** {perfil}")
+    lineas.append(f"**Presupuesto:** {presupuesto:.2f} M")
+    lineas.append("")
+
+    if notas_actualidad:
+        lineas.append("## Actualidad detectada")
+        lineas.append(notas_actualidad)
+        lineas.append("")
+
+    lineas.append("## Ventas o revisiones recomendadas")
+
+    if not ventas:
+        lineas.append("- No se han detectado jugadores de plantilla.")
+    else:
+        for jugador in ventas:
+            nombre = jugador.get("nombre", "Jugador sin nombre")
+            score = jugador.get("score_copiloto", 0)
+            motivos = "; ".join(jugador.get("motivos_score", [])[:2])
+            lineas.append(f"- **{nombre}** — score {score}. {motivos}")
+
+    lineas.append("")
+    lineas.append("## Fichajes interesantes del mercado")
+
+    if not fichajes:
+        lineas.append("- No se han detectado jugadores de mercado.")
+    else:
+        for jugador in fichajes:
+            nombre = jugador.get("nombre", "Jugador sin nombre")
+            score = jugador.get("score_copiloto", 0)
+            precio = (
+                jugador.get("precio_minimo_millones")
+                or jugador.get("valor_millones")
+            )
+            precio_texto = f"{precio} M" if precio is not None else "precio no detectado"
+
+            lineas.append(
+                f"- **{nombre}** — score {score}, {precio_texto}."
+            )
+
+    duplicados = datos_enriquecidos.get("jugadores_duplicados", [])
+
+    if duplicados:
+        lineas.append("")
+        lineas.append("## Jugadores filtrados por duplicado")
+        for jugador in duplicados:
+            lineas.append(
+                f"- **{jugador.get('nombre', 'Jugador sin nombre')}** — ya aparece en plantilla u once, no se recomienda ficharlo."
+            )
+
+    lineas.append("")
+    lineas.append("## Aviso")
+    lineas.append(
+        "Este informe es una primera aproximación. "
+        "Revisa nombres cortados, precios mal leídos y noticias de última hora."
+    )
+
+    return "\n".join(lineas)
+
+
+def generar_informe_ia(
+    datos_enriquecidos: Dict[str, Any],
+    presupuesto: float,
+    jornada: str,
+    perfil: str,
+    notas_actualidad: str,
+    api_key: str | None = None,
+    modelo: str | None = None
+) -> str:
+
+    api_key = api_key or os.getenv("OPENAI_API_KEY")
+    modelo = modelo or os.getenv("OPENAI_MODEL", "gpt-5.4-mini")
+
+    if not api_key:
+        return informe_simple(
+            datos_enriquecidos,
+            presupuesto,
+            jornada,
+            perfil,
+            notas_actualidad
+        )
+
+    cliente = OpenAI(api_key=api_key)
+
+    prompt = f"""
+Eres un copiloto experto en Biwenger para el Mundial.
+
+Tienes que analizar:
+- plantilla actual del usuario
+- once establecido por el usuario
+- mercado disponible
+- presupuesto manual
+- contexto de selecciones
+- actualidad encontrada en internet
+- jornada o fase
+
+Objetivo:
+Recomendar ventas, jugadores a mantener, fichajes, pujas máximas, riesgos y once si los datos lo permiten.
+
+Jornada: {jornada}
+Perfil de estrategia: {perfil}
+Presupuesto disponible: {presupuesto} millones
+
+Actualidad encontrada:
+{notas_actualidad or "Sin actualidad disponible."}
+
+Datos extraídos y enriquecidos:
+{json.dumps(datos_enriquecidos, ensure_ascii=False, indent=2)}
+
+Instrucciones:
+1. No inventes jugadores que no estén en plantilla o mercado.
+2. No recomiendes fichar jugadores que ya aparecen en plantilla o en once_establecido.
+3. Si un jugador aparece en jugadores_duplicados, trátalo como error de lectura o jugador ya propio.
+4. Si falta información, dilo claramente.
+5. Justifica cada recomendación.
+6. Da pujas máximas razonables.
+7. Prioriza jugadores titulares, selecciones fuertes y buena relación precio/proyección.
+8. Penaliza lesionados, suplentes, jugadores caros sin techo y selecciones con riesgo alto.
+9. Si no puedes recomendar once completo, explica por qué.
+10. Separa claramente:
+   - Estado general de plantilla
+   - Ventas recomendadas
+   - Mantener
+   - Fichajes del mercado
+   - No fichar
+   - Once recomendado
+   - Riesgos de lectura
+11. Responde en español con secciones claras.
+"""
+
+    respuesta = cliente.chat.completions.create(
+        model=modelo,
+        temperature=0.2,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Eres un analista fantasy prudente, concreto y orientado a decisiones. "
+                    "Nunca recomiendas fichar jugadores que el usuario ya tiene."
+                )
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ]
+    )
+
+    return respuesta.choices[0].message.content or informe_simple(
+        datos_enriquecidos,
+        presupuesto,
+        jornada,
+        perfil,
+        notas_actualidad
+    )

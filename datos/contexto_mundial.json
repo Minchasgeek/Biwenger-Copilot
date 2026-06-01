@@ -1,0 +1,62 @@
+{
+  "actualizado": "pendiente",
+  "descripcion": "Contexto editable del Mundial. En esta versión inicial lo iremos completando manualmente antes de automatizar noticias, lesiones y cruces.",
+  "selecciones": {
+    "España": {
+      "estado": "viva",
+      "fuerza": 5,
+      "riesgo_eliminacion": 1,
+      "riesgo_rotacion": 2,
+      "proximo_rival": "pendiente",
+      "comentario": "Selección fuerte. Revisar convocatoria, lesiones y calendario real antes del inicio."
+    },
+    "Argentina": {
+      "estado": "viva",
+      "fuerza": 5,
+      "riesgo_eliminacion": 1,
+      "riesgo_rotacion": 2,
+      "proximo_rival": "pendiente",
+      "comentario": "Selección fuerte. Buen objetivo fantasy si el calendario acompaña."
+    },
+    "Brasil": {
+      "estado": "viva",
+      "fuerza": 5,
+      "riesgo_eliminacion": 1,
+      "riesgo_rotacion": 2,
+      "proximo_rival": "pendiente",
+      "comentario": "Selección fuerte, pero revisar lesiones y rotaciones ofensivas."
+    },
+    "Francia": {
+      "estado": "viva",
+      "fuerza": 5,
+      "riesgo_eliminacion": 1,
+      "riesgo_rotacion": 2,
+      "proximo_rival": "pendiente",
+      "comentario": "Selección fuerte. Sus jugadores top suelen ser caros."
+    },
+    "Inglaterra": {
+      "estado": "viva",
+      "fuerza": 5,
+      "riesgo_eliminacion": 1,
+      "riesgo_rotacion": 2,
+      "proximo_rival": "pendiente",
+      "comentario": "Selección fuerte. Interesante si tiene grupo favorable."
+    },
+    "Portugal": {
+      "estado": "viva",
+      "fuerza": 5,
+      "riesgo_eliminacion": 1,
+      "riesgo_rotacion": 2,
+      "proximo_rival": "pendiente",
+      "comentario": "Selección fuerte. Revisar riesgo de rotación si se clasifica pronto."
+    },
+    "Alemania": {
+      "estado": "viva",
+      "fuerza": 5,
+      "riesgo_eliminacion": 1,
+      "riesgo_rotacion": 2,
+      "proximo_rival": "pendiente",
+      "comentario": "Selección fuerte. Buena base si el precio es razonable."
+    }
+  }
+}
