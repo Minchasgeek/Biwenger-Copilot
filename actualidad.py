@@ -106,6 +106,10 @@ Busca y resume información relevante sobre:
 
 Reglas:
 - No inventes noticias.
+- Los jugadores que aparecen en "plantilla" o "once_establecido" YA SON DEL USUARIO.
+- No los describas como oportunidades de fichaje.
+- Si un jugador de plantilla u once parece interesante, clasifícalo como mantener, no como fichar.
+- Solo puedes hablar de "buena compra" o "fichaje interesante" para jugadores que aparecen en "mercado".
 - Si no encuentras información clara sobre un jugador, dilo.
 - Prioriza fuentes recientes y fiables.
 - No digas que un jugador debe ficharse si ya aparece en plantilla u once_establecido.

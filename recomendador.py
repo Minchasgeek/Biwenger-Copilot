@@ -1,6 +1,9 @@
 import json
 import os
-from typing import Any, Dict
+import re
+import unicodedata
+from difflib import SequenceMatcher
+from typing import Any, Dict, List
 
 from openai import OpenAI
 
@@ -19,20 +22,115 @@ def convertir_a_numero(valor: Any, defecto: float = 0.0) -> float:
 
 
 def normalizar_nombre_jugador(nombre: str) -> str:
+    """
+    Normaliza nombres para comparar jugadores aunque haya acentos,
+    puntos, guiones o pequeñas diferencias de OCR.
+    """
+
     if not nombre:
         return ""
 
-    return (
-        nombre.strip()
-        .lower()
-        .replace("á", "a")
-        .replace("é", "e")
-        .replace("í", "i")
-        .replace("ó", "o")
-        .replace("ú", "u")
-        .replace("ü", "u")
-        .replace("ñ", "n")
+    nombre = nombre.strip().lower()
+
+    nombre = unicodedata.normalize("NFD", nombre)
+    nombre = "".join(
+        caracter
+        for caracter in nombre
+        if unicodedata.category(caracter) != "Mn"
     )
+
+    nombre = re.sub(r"[^a-z0-9\s]", " ", nombre)
+    nombre = re.sub(r"\s+", " ", nombre).strip()
+
+    palabras_ignorar = {
+        "jr", "junior", "sr", "ii", "iii", "iv"
+    }
+
+    tokens = [
+        token
+        for token in nombre.split()
+        if token not in palabras_ignorar
+    ]
+
+    return " ".join(tokens)
+
+
+def obtener_tokens_nombre(nombre: str) -> List[str]:
+    nombre_normalizado = normalizar_nombre_jugador(nombre)
+
+    palabras_ignorar = {
+        "de", "del", "da", "das", "dos", "la", "las", "el", "los"
+    }
+
+    return [
+        token
+        for token in nombre_normalizado.split()
+        if token not in palabras_ignorar
+    ]
+
+
+def son_mismo_jugador(nombre_a: str, nombre_b: str) -> bool:
+    """
+    Compara dos nombres de jugador de forma flexible.
+
+    Detecta casos como:
+    - Julián Álvarez / Julian Alvarez
+    - J. Alvarez / Julian Alvarez
+    - Álvarez / Julian Alvarez
+    - Cristiano Ronaldo / Ronaldo
+    """
+
+    a = normalizar_nombre_jugador(nombre_a)
+    b = normalizar_nombre_jugador(nombre_b)
+
+    if not a or not b:
+        return False
+
+    if a == b:
+        return True
+
+    tokens_a = obtener_tokens_nombre(a)
+    tokens_b = obtener_tokens_nombre(b)
+
+    if not tokens_a or not tokens_b:
+        return False
+
+    ratio = SequenceMatcher(None, a, b).ratio()
+
+    if ratio >= 0.88:
+        return True
+
+    comunes = set(tokens_a).intersection(set(tokens_b))
+
+    if len(comunes) >= 2:
+        return True
+
+    # Caso: "J Alvarez" vs "Julian Alvarez"
+    if tokens_a[-1] == tokens_b[-1] and len(tokens_a[-1]) >= 4:
+        primera_a = tokens_a[0]
+        primera_b = tokens_b[0]
+
+        if primera_a[0] == primera_b[0]:
+            return True
+
+        if SequenceMatcher(None, primera_a, primera_b).ratio() >= 0.75:
+            return True
+
+    # Caso: "Alvarez" vs "Julian Alvarez"
+    if len(tokens_a) == 1 and len(tokens_b) > 1:
+        if len(tokens_a[0]) >= 6 and tokens_a[0] == tokens_b[-1]:
+            return True
+
+    if len(tokens_b) == 1 and len(tokens_a) > 1:
+        if len(tokens_b[0]) >= 6 and tokens_b[0] == tokens_a[-1]:
+            return True
+
+    # Caso: nombre completo incluido en otro nombre completo
+    if len(tokens_a) >= 2 and len(tokens_b) >= 2:
+        if a in b or b in a:
+            return True
+
+    return False
 
 
 def calcular_score_jugador(
@@ -144,35 +242,46 @@ def enriquecer_datos(
     once_establecido = datos.get("once_establecido", [])
     mercado = datos.get("mercado", [])
 
-    nombres_en_plantilla = {
-        normalizar_nombre_jugador(jugador.get("nombre", ""))
-        for jugador in plantilla
-        if jugador.get("nombre")
-    }
+    nombres_propios_detectados = []
 
-    nombres_en_once = {
-        normalizar_nombre_jugador(jugador.get("nombre", ""))
-        for jugador in once_establecido
-        if jugador.get("nombre")
-    }
+    for jugador in plantilla:
+        nombre = jugador.get("nombre", "")
+        if nombre:
+            nombres_propios_detectados.append(nombre)
 
-    nombres_propios = nombres_en_plantilla.union(nombres_en_once)
+    for jugador in once_establecido:
+        nombre = jugador.get("nombre", "")
+        if nombre:
+            nombres_propios_detectados.append(nombre)
+
+    # Quitamos duplicados conservando orden
+    nombres_propios_detectados = list(dict.fromkeys(nombres_propios_detectados))
 
     mercado_filtrado = []
     jugadores_duplicados = []
 
-    for jugador in mercado:
-        nombre_normalizado = normalizar_nombre_jugador(jugador.get("nombre", ""))
+    for jugador_mercado in mercado:
+        nombre_mercado = jugador_mercado.get("nombre", "")
 
-        if nombre_normalizado and nombre_normalizado in nombres_propios:
-            jugador_duplicado = dict(jugador)
+        jugador_ya_es_propio = False
+        nombre_detectado_como_propio = ""
+
+        for nombre_propio in nombres_propios_detectados:
+            if son_mismo_jugador(nombre_mercado, nombre_propio):
+                jugador_ya_es_propio = True
+                nombre_detectado_como_propio = nombre_propio
+                break
+
+        if jugador_ya_es_propio:
+            jugador_duplicado = dict(jugador_mercado)
             jugador_duplicado["motivo_duplicado"] = (
-                "Aparece en mercado, pero también aparece en plantilla u once. "
-                "No debe recomendarse como fichaje."
+                f"Aparece en mercado, pero coincide con un jugador que ya tienes: "
+                f"{nombre_detectado_como_propio}. No debe recomendarse como fichaje."
             )
+            jugador_duplicado["coincide_con_jugador_propio"] = nombre_detectado_como_propio
             jugadores_duplicados.append(jugador_duplicado)
         else:
-            mercado_filtrado.append(jugador)
+            mercado_filtrado.append(jugador_mercado)
 
     plantilla_enriquecida = [
         calcular_score_jugador(jugador, contexto, reglas)
@@ -194,6 +303,7 @@ def enriquecer_datos(
         "once_establecido": once_enriquecido,
         "mercado": mercado_enriquecido,
         "jugadores_duplicados": jugadores_duplicados,
+        "nombres_propios_detectados": nombres_propios_detectados,
         "presupuesto_detectado": datos.get("presupuesto_detectado"),
         "dudas_lectura": datos.get("dudas_lectura", [])
     }
@@ -309,6 +419,23 @@ def generar_informe_ia(
 
     cliente = OpenAI(api_key=api_key)
 
+    nombres_propios_detectados = datos_enriquecidos.get(
+        "nombres_propios_detectados",
+        []
+    )
+
+    mercado_permitido = datos_enriquecidos.get("mercado", [])
+
+    lista_jugadores_propios = "\n".join(
+        f"- {nombre}"
+        for nombre in nombres_propios_detectados
+    ) or "No se han detectado jugadores propios."
+
+    lista_mercado_permitido = "\n".join(
+        f"- {jugador.get('nombre', 'Jugador sin nombre')}"
+        for jugador in mercado_permitido
+    ) or "No hay jugadores válidos en mercado."
+
     prompt = f"""
 Eres un copiloto experto en Biwenger para el Mundial.
 
@@ -328,6 +455,13 @@ Jornada: {jornada}
 Perfil de estrategia: {perfil}
 Presupuesto disponible: {presupuesto} millones
 
+JUGADORES QUE EL USUARIO YA TIENE.
+ESTÁ PROHIBIDO RECOMENDARLOS COMO FICHAJE:
+{lista_jugadores_propios}
+
+JUGADORES DEL MERCADO PERMITIDOS PARA RECOMENDAR COMO FICHAJE:
+{lista_mercado_permitido}
+
 Actualidad encontrada:
 {notas_actualidad or "Sin actualidad disponible."}
 
@@ -335,19 +469,22 @@ Datos extraídos y enriquecidos:
 {json.dumps(datos_enriquecidos, ensure_ascii=False, indent=2)}
 
 Instrucciones:
+Instrucciones:
 1. No inventes jugadores que no estén en plantilla o mercado.
-2. No recomiendes fichar jugadores que ya aparecen en plantilla o en once_establecido.
-3. Si un jugador aparece en jugadores_duplicados, trátalo como error de lectura o jugador ya propio.
-4. No descartes automáticamente a un jugador solo porque su selección no haya sido identificada en la captura.
-5. Si la selección es desconocida o no confirmada, usa la actualidad encontrada para intentar deducirla.
-6. No confundas rival_detectado ni equipo_detectado con selección.
-7. Si falta información, dilo claramente.
-8. Justifica cada recomendación.
-9. Da pujas máximas razonables.
-10. Prioriza jugadores titulares, selecciones fuertes y buena relación precio/proyección.
-11. Penaliza lesionados, suplentes, jugadores caros sin techo y selecciones con riesgo alto.
-12. Si no puedes recomendar once completo, explica por qué.
-13. Separa claramente:
+2. La sección "Fichajes del mercado" SOLO puede incluir jugadores de la lista "JUGADORES DEL MERCADO PERMITIDOS".
+3. Está totalmente prohibido recomendar como fichaje a jugadores de la lista "JUGADORES QUE EL USUARIO YA TIENE".
+4. Si un jugador aparece en jugadores_duplicados, trátalo como jugador ya propio o error de lectura.
+5. Si la actualidad menciona como oportunidad a un jugador que ya tiene el usuario, NO lo pongas como fichaje; ponlo como "mantener".
+6. No descartes automáticamente a un jugador solo porque su selección no haya sido identificada en la captura.
+7. Si la selección es desconocida o no confirmada, usa la actualidad encontrada para intentar deducirla.
+8. No confundas rival_detectado ni equipo_detectado con selección.
+9. Si falta información, dilo claramente.
+10. Justifica cada recomendación.
+11. Da pujas máximas razonables solo para jugadores fichables del mercado permitido.
+12. Prioriza jugadores titulares, selecciones fuertes y buena relación precio/proyección.
+13. Penaliza lesionados, suplentes, jugadores caros sin techo y selecciones con riesgo alto.
+14. Si no puedes recomendar once completo, explica por qué.
+15. Separa claramente:
    - Estado general de plantilla
    - Ventas recomendadas
    - Mantener
@@ -355,7 +492,7 @@ Instrucciones:
    - No fichar
    - Once recomendado
    - Riesgos de lectura
-14. Responde en español con secciones claras.
+16. Responde en español con secciones claras.
 """
 
     respuesta = cliente.chat.completions.create(
