@@ -43,9 +43,12 @@ def extraer_jugadores_de_bloque(
     """
     Extrae jugadores de un bloque concreto.
 
-    IMPORTANTE:
-    La IA NO decide si algo es plantilla, once o mercado.
-    Eso lo decide la caja de subida de la app.
+    La caja de subida manda:
+    - plantilla_actual => solo plantilla
+    - once_establecido => solo once
+    - mercado => solo mercado
+
+    Si la captura contiene otras secciones visibles, se ignoran.
     """
 
     if not archivos:
@@ -56,44 +59,91 @@ def extraer_jugadores_de_bloque(
 
     cliente = OpenAI(api_key=api_key)
 
-    descripcion_bloque = {
-        "plantilla_actual": (
-            "Estas capturas son de la PLANTILLA ACTUAL del usuario. "
-            "Todos los jugadores visibles son jugadores que el usuario YA TIENE."
-        ),
-        "once_establecido": (
-            "Estas capturas son del ONCE ESTABLECIDO o ALINEACIÓN ACTUAL del usuario. "
-            "Todos los jugadores visibles son jugadores que el usuario YA TIENE y además están en su once/alineación."
-        ),
-        "mercado": (
-            "Estas capturas son del MERCADO DISPONIBLE. "
-            "Todos los jugadores visibles son candidatos a fichaje."
-        )
-    }.get(tipo_bloque, "Capturas de Biwenger.")
+    reglas_por_bloque = {
+        "plantilla_actual": """
+ESTÁS LEYENDO EL BLOQUE: PLANTILLA ACTUAL.
+
+Debes extraer SOLO jugadores que pertenezcan claramente a la plantilla/equipo del usuario.
+
+Señales válidas:
+- están bajo una sección tipo "Plantilla", "Mi equipo", "Equipo", "Jugadores", "Mi plantilla"
+- aparecen como jugadores del usuario
+- aparecen en una lista de jugadores propios
+
+Ignora completamente:
+- jugadores del mercado
+- jugadores recomendados
+- jugadores rivales
+- próximos rivales
+- noticias
+- traspasos
+- comparativas
+- jugadores visibles en banners o módulos laterales
+
+Si ves un jugador pero no tienes evidencia clara de que pertenece a la plantilla, NO lo incluyas.
+""",
+        "once_establecido": """
+ESTÁS LEYENDO EL BLOQUE: ONCE ESTABLECIDO.
+
+Debes extraer SOLO jugadores que pertenezcan claramente al once/alineación del usuario.
+
+Señales válidas:
+- están colocados en el campo
+- aparecen bajo una sección tipo "Once", "Alineación", "Titulares", "Equipo titular"
+- forman parte de la alineación configurada
+
+Ignora completamente:
+- jugadores de mercado
+- suplentes si no se ven como parte del once
+- jugadores rivales
+- noticias
+- recomendaciones
+- jugadores de otras secciones
+
+Si ves un jugador pero no tienes evidencia clara de que está en el once, NO lo incluyas.
+""",
+        "mercado": """
+ESTÁS LEYENDO EL BLOQUE: MERCADO DISPONIBLE.
+
+Debes extraer SOLO jugadores que pertenezcan claramente al mercado.
+
+Señales válidas:
+- están bajo una sección tipo "Mercado", "Fichar", "Jugadores en mercado", "Comprar"
+- tienen precio de mercado, puja, valor o botón relacionado con fichar/comprar
+- son candidatos a compra
+
+Ignora completamente:
+- jugadores de la plantilla del usuario
+- jugadores del once del usuario
+- jugadores rivales
+- noticias
+- historial de movimientos
+- recomendaciones fuera del mercado
+
+Si ves un jugador pero no tienes evidencia clara de que pertenece al mercado, NO lo incluyas.
+"""
+    }
+
+    reglas_bloque = reglas_por_bloque.get(tipo_bloque, "")
 
     prompt = f"""
 Analiza estas capturas de Biwenger.
 
 TIPO DE BLOQUE DEFINIDO POR EL USUARIO: {tipo_bloque}
 
-{descripcion_bloque}
+{reglas_bloque}
 
 REGLA PRINCIPAL:
-- No decidas la categoría de la captura.
-- La categoría ya la ha decidido el usuario al subir la imagen en una caja concreta.
-- Tu única tarea es leer los jugadores visibles y sus datos.
+La categoría NO la decides tú. La categoría viene dada por la caja donde el usuario ha subido la captura.
 
-INTERPRETACIÓN OBLIGATORIA:
-- Si tipo_bloque = plantilla_actual, todos los jugadores leídos son jugadores de plantilla.
-- Si tipo_bloque = once_establecido, todos los jugadores leídos son jugadores alineados en el once.
-- Si tipo_bloque = mercado, todos los jugadores leídos son jugadores del mercado.
+Tu tarea es SOLO leer jugadores que encajen claramente con este bloque.
 
-NO hagas esto:
-- No muevas jugadores de once a mercado.
-- No muevas jugadores de plantilla a mercado.
-- No muevas jugadores de mercado a plantilla.
+IMPORTANTE:
 - No inventes jugadores.
-- No inventes selecciones.
+- No metas en este bloque jugadores que pertenezcan a otra sección visible.
+- Si una captura muestra varias secciones, ignora todo lo que no pertenezca al bloque actual.
+- Si dudas, omite al jugador.
+- Es mejor omitir un jugador dudoso que clasificarlo mal.
 - No confundas rival, club o próximo partido con selección.
 
 Selecciones:
@@ -102,6 +152,11 @@ Selecciones:
 - Si hay un rival o texto tipo "vs X", ponlo en "rival_detectado".
 - Si hay un club/equipo, ponlo en "equipo_detectado".
 - No uses rival_detectado como selección.
+
+Para cada jugador añade:
+- categoria_confianza: "alta", "media" o "baja"
+- evidencia_categoria: texto corto explicando por qué pertenece a este bloque
+- omitir: true si no estás seguro de que pertenezca a este bloque
 
 Devuelve SOLO JSON válido con esta estructura:
 
@@ -118,7 +173,10 @@ Devuelve SOLO JSON válido con esta estructura:
       "precio_minimo_millones": null,
       "puntos": null,
       "estado": "",
-      "observaciones": ""
+      "observaciones": "",
+      "categoria_confianza": "",
+      "evidencia_categoria": "",
+      "omitir": false
     }}
   ],
   "dudas_lectura": []
@@ -156,9 +214,10 @@ Reglas de formato:
             {
                 "role": "system",
                 "content": (
-                    "Eres un extractor de datos de Biwenger. "
+                    "Eres un extractor estricto de datos de Biwenger. "
                     "El usuario ya ha clasificado las capturas por tipo. "
-                    "No puedes cambiar la categoría. Solo lees jugadores y datos visibles."
+                    "No puedes mover jugadores entre categorías. "
+                    "Si no hay evidencia clara de que un jugador pertenece al bloque actual, debes omitirlo."
                 )
             },
             {
@@ -175,12 +234,24 @@ Reglas de formato:
     datos.setdefault("dudas_lectura", [])
 
     jugadores_limpios = []
+    dudas_lectura = datos.get("dudas_lectura", [])
 
     for jugador in datos["jugadores"]:
         jugador_limpio = dict(jugador)
 
-        # Esta es la parte clave:
-        # La categoría se fuerza desde el código, no desde la IA.
+        omitir = jugador_limpio.get("omitir", False)
+        confianza_categoria = str(
+            jugador_limpio.get("categoria_confianza", "")
+        ).strip().lower()
+
+        nombre = jugador_limpio.get("nombre", "Jugador sin nombre")
+
+        if omitir is True or confianza_categoria == "baja":
+            dudas_lectura.append(
+                f"{tipo_bloque}: se omitió '{nombre}' por baja confianza de categoría."
+            )
+            continue
+
         jugador_limpio["tipo_origen"] = tipo_bloque
 
         if tipo_bloque == "plantilla_actual":
@@ -203,10 +274,10 @@ Reglas de formato:
 
         jugadores_limpios.append(jugador_limpio)
 
-    datos["jugadores"] = jugadores_limpios
-
-    return datos
-
+    return {
+        "jugadores": jugadores_limpios,
+        "dudas_lectura": dudas_lectura
+    }
 
 def extraer_datos_desde_capturas(
     uploaded_files: Optional[List[Any]] = None,
